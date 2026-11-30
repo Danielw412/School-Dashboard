@@ -302,7 +302,6 @@ export type ConnectionTestResult = {
 export type { ModelName } from "./models";
 export type ReasoningEffort = "none" | "minimal" | "low" | "medium" | "high" | "xhigh" | "max";
 
-// Codex model IDs are the built-in names; Claude model IDs come from /api/agent-models.
 export type AppSettings = {
   version: 1;
   defaultModel: string;

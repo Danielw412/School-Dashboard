@@ -13,6 +13,10 @@ export const effortLevels = ["low", "medium", "high", "xhigh", "max"] as const;
 export type EffortLevel = typeof effortLevels[number];
 export type EffortChoice = "default" | EffortLevel;
 
+export function codexEffort(effort: EffortLevel | "none" | "minimal"): EffortLevel {
+  return effort === "none" || effort === "minimal" ? "low" : effort;
+}
+
 export function effortLabel(effort: string): string {
   if (effort === "default") return "Default";
   if (effort === "xhigh") return "Extra high";
@@ -20,11 +24,11 @@ export function effortLabel(effort: string): string {
 }
 
 // API IDs (also passed unchanged by @openai/codex-sdk to Codex --model).
-export const modelNames = ["gpt-6-luna", "gpt-6.1-sol"] as const;
+export const modelNames = ["gpt-6.2-sol", "gpt-6.1-terra", "gpt-6-luna"] as const;
 export type ModelName = typeof modelNames[number];
 
-// Used until the student picks a model from the list Claude Code reports.
-export const DEFAULT_CLAUDE_MODEL = "claude-opus-5";
+export const claudeModelNames = ["claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5"] as const;
+export const DEFAULT_CLAUDE_MODEL = claudeModelNames[0];
 
 // Keep historical IDs intact for display; they are not selectable for new runs.
 export function modelLabel(model: string): string {
@@ -35,7 +39,13 @@ export function modelLabel(model: string): string {
 }
 
 export function migrateSavedModel(model: unknown): unknown {
-  if (model === "gpt-6-sol" || model === "gpt-5.6-sol") return "gpt-6.1-sol";
-  if (model === "gpt-5.6-luna" || model === "gpt-5.6-terra") return "gpt-6-luna";
+  if (model === "gpt-6.1-sol" || model === "gpt-6-sol" || model === "gpt-5.6-sol") return "gpt-6.2-sol";
+  if (model === "gpt-5.6-terra") return "gpt-6.1-terra";
+  if (model === "gpt-5.6-luna") return "gpt-6-luna";
   return model;
+}
+
+export function migrateSavedClaudeModel(model: string): string {
+  const family = /^claude-[a-z]+(?=-\d)/u.exec(model)?.[0];
+  return family ? claudeModelNames.find((id) => id.startsWith(`${family}-`)) ?? model : model;
 }

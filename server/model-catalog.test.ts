@@ -47,13 +47,9 @@ describe("Codex model catalog", () => {
     await catalog.record({ source: "DESKTOP-TQMTS8O", codexVersion: "0.156.0", models: withReserve, error: null });
 
     const described = catalog.describe();
-    expect(described.selectable.map((model) => model.id)).toEqual(["gpt-6-luna", "gpt-6.1-sol"]);
-    expect(described.selectable[0]).toEqual({ id: "gpt-6-luna", label: "GPT-6 Luna", efforts: ["medium", "xhigh"] });
+    expect(described.selectable.map((model) => model.id)).toEqual(["gpt-6.2-sol", "gpt-6.1-terra", "gpt-6-luna"]);
+    expect(described.selectable).toContainEqual({ id: "gpt-6-luna", label: "GPT-6 Luna", efforts: ["medium", "xhigh"] });
     expect(described.detail).toBe("Codex lists 4 models (DESKTOP-TQMTS8O, Codex 0.156.0).");
-    expect(catalog.isSelectable("gpt-6.1-sol")).toBe(true);
-    for (const model of ["gpt-6-luna-reserve", "gpt-reserve", "gpt-6-astra", "gpt-6-sol", "gpt-5.6-sol"]) {
-      expect(catalog.isSelectable(model)).toBe(false);
-    }
   });
 
   it("keeps the last model list through a failed check and across restarts", async () => {
@@ -64,7 +60,7 @@ describe("Codex model catalog", () => {
 
     const reloaded = new ModelCatalog(path);
     await reloaded.load();
-    expect(reloaded.describe().selectable[0]!.efforts).toEqual(["medium", "xhigh"]);
+    expect(reloaded.describe().selectable.find((model) => model.id === "gpt-6-luna")?.efforts).toEqual(["medium", "xhigh"]);
     expect(reloaded.describe().detection?.error).toBe("app-server timed out");
   });
 
@@ -77,10 +73,10 @@ describe("Codex model catalog", () => {
     await catalog.record({ source: "latitude7370", codexVersion: "0.156.0", models: serverModels, error: null, target: "local" });
 
     expect(catalog.describe().detection?.source).toBe("DESKTOP-TQMTS8O");
-    expect(catalog.describe().selectable[0]!.efforts).toEqual(["medium", "xhigh"]);
+    expect(catalog.describe().selectable.find((model) => model.id === "gpt-6-luna")?.efforts).toEqual(["medium", "xhigh"]);
     target = "local";
     expect(catalog.describe().detection?.source).toBe("latitude7370");
-    expect(catalog.describe().selectable[0]!.efforts).toEqual(["high"]);
+    expect(catalog.describe().selectable.find((model) => model.id === "gpt-6-luna")?.efforts).toEqual(["high"]);
 
     const reloaded = new ModelCatalog(path, { activeTarget: () => "worker" });
     await reloaded.load();
@@ -113,19 +109,17 @@ describe("Codex model catalog", () => {
 
 describe("Claude model catalog", () => {
   const claudeModels = [
-    { id: "claude-opus-5-5", displayName: "Opus 5.5", reasoningEfforts: ["low", "medium", "high", "xhigh", "max"] },
+    { id: "claude-opus-5-5", displayName: "Opus 5.5", reasoningEfforts: ["low", "high", "max"] },
     { id: "claude-sonnet-5", displayName: "Sonnet 5", reasoningEfforts: ["low", "medium", "high", "xhigh", "max"] },
   ];
 
-  it("offers the default Claude model until a machine reports its list", async () => {
+  it("offers the three current Claude models before a machine reports its list", async () => {
     const catalog = new ModelCatalog(await catalogPath());
     const described = catalog.describe().claude;
-    expect(described.selectable).toEqual([
-      { id: "claude-opus-5", label: "Claude Opus 5", efforts: ["low", "medium", "high", "xhigh", "max"] },
+    expect(described.selectable.map((model) => model.id)).toEqual([
+      "claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5",
     ]);
     expect(described.detail).toMatch(/Waiting for the agent machine/u);
-    expect(catalog.isClaudeSelectable("claude-opus-5")).toBe(true);
-    expect(catalog.isClaudeSelectable("claude-sonnet-5")).toBe(false);
   });
 
   it("uses the selected machine's list, remembers it across restarts, and keeps it through a failed check", async () => {
@@ -142,17 +136,17 @@ describe("Claude model catalog", () => {
       error: null,
     });
     expect(catalog.describe().claude.selectable.map((model) => model.label)).toEqual([
-      "Claude Opus 5",
       "Claude Opus 5.5",
-      "Claude Sonnet 5",
+      "Claude Sonnet 5.5",
+      "Claude Haiku 5.5",
     ]);
-    expect(catalog.describe().claude.detail).toBe("Signed in (Claude Max); 2 models available (latitude7370, Claude Code 2.1.282).");
-    expect(catalog.isClaudeSelectable("claude-sonnet-5")).toBe(true);
+    expect(catalog.describe().claude.detail).toBe("Signed in (Claude Max); Claude Code lists 2 models (latitude7370, Claude Code 2.1.282).");
+    expect(catalog.describe().claude.selectable[0]?.efforts).toEqual(["low", "high", "max"]);
 
-    // The laptop has not reported yet: the server's list stands in, and its models stay valid.
+    // The laptop has not reported yet, so use effort details from the server's report.
     target = "worker";
     expect(catalog.describe().claude.detection).toBeNull();
-    expect(catalog.describe().claude.selectable.map((model) => model.id)).toContain("claude-sonnet-5");
+    expect(catalog.describe().claude.selectable[0]?.efforts).toEqual(["low", "high", "max"]);
     await catalog.recordClaude({ source: "DESKTOP-TQMTS8O", version: "2.1.282", ready: false, detail: "Not signed in", models: null, error: null });
     expect(catalog.describe().claude.detail).toBe("Not signed in (DESKTOP-TQMTS8O, Claude Code 2.1.282).");
 
@@ -160,8 +154,8 @@ describe("Claude model catalog", () => {
     await catalog.recordClaude({ source: "latitude7370", version: "2.1.282", ready: null, detail: "timed out", models: null, error: "timed out" });
     const reloaded = new ModelCatalog(path, { activeTarget: () => "local" });
     await reloaded.load();
-    expect(reloaded.describe().claude.selectable.map((model) => model.id)).toContain("claude-opus-5-5");
-    expect(reloaded.describe().selectable.map((model) => model.id)).toEqual(["gpt-6-luna", "gpt-6.1-sol"]);
+    expect(reloaded.describe().claude.selectable[0]?.efforts).toEqual(["low", "high", "max"]);
+    expect(reloaded.describe().selectable.map((model) => model.id)).toEqual(["gpt-6.2-sol", "gpt-6.1-terra", "gpt-6-luna"]);
   });
 
   it("reads catalogs saved before Claude support", async () => {

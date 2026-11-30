@@ -70,7 +70,7 @@ const extraction = {
   sourcesInspected: [{ name: "Packet", type: "PDF", url: null, pages: [2, 3, 4] }],
 };
 
-async function harness(respond: (request: AgentExecutionRequest) => Promise<string | null>) {
+async function harness(respond: (request: AgentExecutionRequest) => Promise<string | null>, provider: AgentExecutionRequest["provider"] = "codex") {
   const root = await mkdtemp(join(tmpdir(), "school-runner-visuals-"));
   directories.push(root);
   const activity = { record: vi.fn(async () => undefined) } as unknown as ActivityStore;
@@ -95,7 +95,7 @@ async function harness(respond: (request: AgentExecutionRequest) => Promise<stri
   });
   const executor: AgentExecutor = {
     mode: "local",
-    status: () => ({ mode: "local", provider: "codex", available: true, message: "Ready", worker: null, activeJobs: 0, queuedJobs: 0 }),
+    status: () => ({ mode: "local", provider, available: true, message: "Ready", worker: null, activeJobs: 0, queuedJobs: 0 }),
     run: async (request, callbacks) => {
       await callbacks.onStarted();
       return { threadId: "thread-1", usage: null, finalResponse: await respond(request) };
@@ -129,6 +129,16 @@ async function harness(respond: (request: AgentExecutionRequest) => Promise<stri
 }
 
 describe("problem extraction with incomplete visuals", () => {
+  it("runs with an explicit Claude model when Claude is selected", async () => {
+    const respond = vi.fn(async () => JSON.stringify(extraction));
+    const { runner, finished } = await harness(respond, "claude");
+    const input = { feature: "problemExtraction", logicalId: "task-1" } as const;
+    await expect(runner.start({ ...input, model: "gpt-6.2-sol" })).rejects.toThrow(/not currently available to Claude/u);
+    const run = await finished(await runner.start({ ...input, model: "claude-haiku-5-5" }));
+    expect(run.status).toBe("completed");
+    expect(respond).toHaveBeenCalledWith(expect.objectContaining({ provider: "claude", model: "claude-haiku-5-5" }));
+  });
+
   it("completes with per-problem warnings and saves the whole source packet", async () => {
     const { runner, finished, workspaces } = await harness(async () => JSON.stringify(extraction));
     const run = await finished(await runner.start({ feature: "problemExtraction", logicalId: "task-1" }));

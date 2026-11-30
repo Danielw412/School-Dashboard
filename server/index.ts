@@ -66,7 +66,7 @@ const models = new ModelCatalog(CODEX_MODELS_PATH, {
   legacyTarget: env.agentExecution,
 });
 await models.load();
-const settingsStore = new SettingsStore(undefined, models.isSelectable, models.isClaudeSelectable);
+const settingsStore = new SettingsStore();
 const courseDirections = new CourseDirectionsStore();
 const settings = await settingsStore.get();
 // A remote Task Sync backend replaces the configured URL with its own SSH tunnel.
@@ -141,7 +141,6 @@ const agentRunner = new AgentRunner(
   runs,
   executor,
   courseDirections,
-  models.isSelectable,
 );
 const workflows = new AgentWorkflowRunner(agentRunner, runs, taskSync, activity, () => live.publish("workflows"));
 

@@ -5,15 +5,16 @@ import { dirname } from "node:path";
 import { z } from "zod";
 
 import { env, SETTINGS_PATH } from "./env.js";
-import { DEFAULT_CLAUDE_MODEL, migrateSavedModel, modelNames } from "../src/models.js";
+import { type AgentProvider, claudeModelNames, DEFAULT_CLAUDE_MODEL, migrateSavedClaudeModel, migrateSavedModel, modelNames } from "../src/models.js";
 
-// Built-in Codex models.
 export const modelSchema = z.enum(modelNames);
+const claudeModelSchema = z.enum(claudeModelNames);
 export const modelIdSchema = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._-]{0,119}$/u);
-export type ModelSelectable = (model: string) => boolean;
-const builtInModel: ModelSelectable = (model) => (modelNames as readonly string[]).includes(model);
-// Claude models are the ones a machine's Claude Code lists (see ModelCatalog).
-const defaultClaudeModel: ModelSelectable = (model) => model === DEFAULT_CLAUDE_MODEL;
+
+export function isAgentModel(model: string, provider: AgentProvider): boolean {
+  return (provider === "claude" ? claudeModelSchema : modelSchema).safeParse(model).success;
+}
+
 export const reasoningEffortSchema = z.enum([
   "none",
   "minimal",
@@ -96,11 +97,7 @@ export const defaultSettings: AppSettings = {
 };
 
 export class SettingsStore {
-  constructor(
-    private readonly path = SETTINGS_PATH,
-    private readonly isSelectableModel: ModelSelectable = builtInModel,
-    private readonly isSelectableClaudeModel: ModelSelectable = defaultClaudeModel,
-  ) {}
+  constructor(private readonly path = SETTINGS_PATH) {}
 
   async get(): Promise<AppSettings> {
     try {
@@ -113,13 +110,14 @@ export class SettingsStore {
       });
       // A saved model that is no longer selectable (such as a retired Luna Reserve ID) falls back
       // to its default instead of discarding every other saved preference.
-      if (!this.isSelectableModel(settings.defaultModel)) settings.defaultModel = defaultSettings.defaultModel;
+      if (!isAgentModel(settings.defaultModel, "codex")) settings.defaultModel = defaultSettings.defaultModel;
       for (const feature of Object.keys(settings.featureModels) as Array<keyof AppSettings["featureModels"]>) {
-        if (!this.isSelectableModel(settings.featureModels[feature])) {
+        if (!isAgentModel(settings.featureModels[feature], "codex")) {
           settings.featureModels[feature] = defaultSettings.featureModels[feature];
         }
       }
-      if (!this.isSelectableClaudeModel(settings.claude.model)) settings.claude.model = defaultSettings.claude.model;
+      const claudeModel = migrateSavedClaudeModel(settings.claude.model);
+      settings.claude.model = isAgentModel(claudeModel, "claude") ? claudeModel : DEFAULT_CLAUDE_MODEL;
       return settings;
     } catch {
       return structuredClone(defaultSettings);
@@ -134,12 +132,12 @@ export class SettingsStore {
           .map(([feature, model]): [string[], string] => [["featureModels", feature], model]),
       ];
       for (const [path, model] of models) {
-        if (!this.isSelectableModel(model)) {
+        if (!isAgentModel(model, "codex")) {
           context.addIssue({ code: "custom", path, message: `${model} is not a model Codex currently supports.` });
         }
       }
-      if (!this.isSelectableClaudeModel(value.claude.model)) {
-        context.addIssue({ code: "custom", path: ["claude", "model"], message: `${value.claude.model} is not a model Claude Code currently lists.` });
+      if (!isAgentModel(value.claude.model, "claude")) {
+        context.addIssue({ code: "custom", path: ["claude", "model"], message: `${value.claude.model} is not a model the dashboard currently supports for Claude.` });
       }
     }).parse(input);
     await mkdir(dirname(this.path), { recursive: true });

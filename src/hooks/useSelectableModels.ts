@@ -1,16 +1,16 @@
 import { schoolApi } from "../api";
-import { DEFAULT_CLAUDE_MODEL, modelLabel, modelNames } from "../models";
+import { claudeModelNames, modelLabel, modelNames } from "../models";
 import { usePolling } from "./usePolling";
 
 const builtIn = modelNames.map((id) => ({ id, label: modelLabel(id) }));
-const claudeDefault = [{ id: DEFAULT_CLAUDE_MODEL, label: modelLabel(DEFAULT_CLAUDE_MODEL) }];
+const claude = claudeModelNames.map((id) => ({ id, label: modelLabel(id) }));
 
-// The built-in Codex models, and the Claude models the agent machine's Claude Code lists.
+// Show the dashboard's model choices while the selected machine's report loads.
 export function useSelectableModels() {
   const state = usePolling(schoolApi.agentModels);
   return {
     selectable: state.data?.selectable ?? builtIn,
-    claude: state.data?.claude?.selectable ?? claudeDefault,
+    claude: state.data?.claude?.selectable ?? claude,
     models: state.data,
     refresh: state.refresh,
   };

@@ -12,13 +12,11 @@ import {
   codexModelInfoSchema,
   type CodexModelInfo,
 } from "./worker-protocol.js";
-import { DEFAULT_CLAUDE_MODEL, effortLevels, modelLabel, modelNames } from "../src/models.js";
+import { claudeModelNames, effortLevels, modelLabel, modelNames } from "../src/models.js";
 
 // The Codex and Claude model lists each machine that can run agents (the dashboard itself and
-// the laptop worker) reported most recently. Codex runs use the built-in models, with the
-// reasoning levels the selected agent target's Codex lists for them; its Claude list decides which
-// Claude models are selectable. Lists are persisted so model choices stay stable while the laptop is offline or
-// the server restarts.
+// the laptop worker) reported most recently. The shared model choices use the selected machine's
+// reported effort levels when available. Reports are persisted through outages and restarts.
 const snapshotSchema = z.object({
   detectedAt: z.string(),
   source: z.string(),
@@ -127,14 +125,6 @@ export class ModelCatalog {
     return Boolean(this.snapshots[target]);
   }
 
-  isSelectable = (model: string): boolean => (modelNames as readonly string[]).includes(model);
-
-  // Any model a machine's Claude Code listed stays valid, so a Claude choice made while one
-  // machine is selected survives switching to the other before it has reported.
-  isClaudeSelectable = (model: string): boolean =>
-    model === DEFAULT_CLAUDE_MODEL ||
-    Object.values(this.claudeSnapshots).some((snapshot) => snapshot?.models?.some((item) => item.id === model));
-
   describe(): AgentModelsResponse {
     const snapshot = this.snapshot();
     const checked = snapshot
@@ -163,10 +153,11 @@ export class ModelCatalog {
     const listed = snapshot?.models
       ?? Object.values(this.claudeSnapshots).find((item) => item?.models)?.models
       ?? [];
-    const selectable = listed.map((model) => ({ id: model.id, label: modelLabel(model.id), efforts: model.reasoningEfforts }));
-    if (!selectable.some((model) => model.id === DEFAULT_CLAUDE_MODEL)) {
-      selectable.unshift({ id: DEFAULT_CLAUDE_MODEL, label: modelLabel(DEFAULT_CLAUDE_MODEL), efforts: [...effortLevels] });
-    }
+    const selectable = claudeModelNames.map((id) => ({
+      id,
+      label: modelLabel(id),
+      efforts: listed.find((model) => model.id === id)?.reasoningEfforts ?? [...effortLevels],
+    }));
     const checked = snapshot ? `${snapshot.source}${snapshot.version ? `, Claude Code ${snapshot.version}` : ""}` : null;
     let detail: string;
     if (!snapshot) {
@@ -176,7 +167,7 @@ export class ModelCatalog {
     } else if (!snapshot.models) {
       detail = `Could not read the Claude model list (${checked}): ${snapshot.error ?? snapshot.detail}`;
     } else {
-      detail = `${snapshot.detail}; ${snapshot.models.length} models available (${checked}).`;
+      detail = `${snapshot.detail}; Claude Code lists ${snapshot.models.length} models (${checked}).`;
     }
     return { selectable, detection: snapshot, detail };
   }

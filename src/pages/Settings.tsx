@@ -36,7 +36,7 @@ import {
 import { formatBytes } from "../format";
 import { usePolling } from "../hooks/usePolling";
 import { useSelectableModels } from "../hooks/useSelectableModels";
-import { type AgentProvider, effortLabel, effortLevels, modelLabel, providerLabel } from "../models";
+import { type AgentProvider, codexEffort, effortLabel, effortLevels, modelLabel, providerLabel } from "../models";
 import { useShell } from "../shell-context";
 import { taskSyncBaseUrl, taskSyncPages } from "../task-sync-links";
 import { useToast } from "../toast";
@@ -53,7 +53,6 @@ const SECTIONS: Array<{ id: Section; label: string; icon: Icon }> = [
 
 type Update = (updater: (value: AppSettings) => void) => void;
 
-const codexEfforts: ReasoningEffort[] = ["none", "minimal", "low", "medium", "high", "xhigh", "max"];
 
 const featureModelFields: Array<{ key: keyof AppSettings["featureModels"]; label: string }> = [
   { key: "assignmentNavigation", label: "Directions" },
@@ -277,8 +276,8 @@ function AgentsSection({ settings, update, agents, diagnostics, onAgents }: {
         <SelectControl label="Codex model" value={settings.defaultModel} options={codexModels} onChange={(value) => update((next) => { next.defaultModel = value; })} />
       </Setting>
       <Setting title="Reasoning" description="Used when the top bar's effort is Default. Assigned problems use Extra high.">
-        <select className="control" aria-label="Codex reasoning" value={settings.reasoningEffort} onChange={(event) => update((next) => { next.reasoningEffort = event.target.value as ReasoningEffort; })}>
-          {codexEfforts.map((item) => <option key={item} value={item}>{effortLabel(item)}</option>)}
+        <select className="control" aria-label="Codex reasoning" value={codexEffort(settings.reasoningEffort)} onChange={(event) => update((next) => { next.reasoningEffort = event.target.value as ReasoningEffort; })}>
+          {effortLevels.map((item) => <option key={item} value={item}>{effortLabel(item)}</option>)}
         </select>
       </Setting>
       <div className="setting setting--stack">

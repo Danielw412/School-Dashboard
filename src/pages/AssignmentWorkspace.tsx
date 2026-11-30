@@ -796,8 +796,7 @@ function StudyGuidePanel({ run, result, model, setModel, reasoning, setReasoning
   // back to the configured model.
   const selectable = provider === "claude" ? claudeModels : codexModels;
   const modelValue = selectable.some((item) => item.id === model) ? model : "";
-  const efforts: string[] = provider === "claude" ? [...effortLevels] : ["minimal", ...effortLevels];
-  const reasoningValue = efforts.includes(reasoning) ? reasoning : "default";
+  const reasoningValue = reasoning === "none" || reasoning === "minimal" ? "low" : reasoning;
   const output = result ? result.output as StudyGuide | null : null;
   return <div>
     <PanelHead title="Study guide" run={result ?? run} />
@@ -811,7 +810,7 @@ function StudyGuidePanel({ run, result, model, setModel, reasoning, setReasoning
       <Field label={provider === "claude" ? "Effort" : "Reasoning"}>
         <select className="control" value={reasoningValue} onChange={(event) => setReasoning(event.target.value as ReasoningEffort | "default")}>
           <option value="default">{effortLabel("default")}</option>
-          {efforts.map((item) => <option key={item} value={item}>{effortLabel(item)}</option>)}
+          {effortLevels.map((item) => <option key={item} value={item}>{effortLabel(item)}</option>)}
         </select>
       </Field>
       <label className="check">

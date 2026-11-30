@@ -7,7 +7,7 @@ import { z } from "zod";
 
 import {
   type AgentProvider,
-  DEFAULT_CLAUDE_MODEL,
+  codexEffort,
   type EffortChoice,
   providerLabel,
 } from "../src/models.js";
@@ -30,8 +30,8 @@ import { JsonFileWriter, readJsonFile, removeStaleTemporaryFiles } from "./json-
 import { runTestQuestionPredictor, type PredictorResult } from "./predictor.js";
 import {
   type AppSettings,
+  isAgentModel,
   modelIdSchema,
-  modelSchema,
   reasoningEffortSchema,
   type SettingsStore,
 } from "./settings.js";
@@ -518,13 +518,6 @@ function isTransientFileReplacementError(error: unknown): boolean {
   return ["EACCES", "EBUSY", "EEXIST", "EPERM"].includes(String(error.code));
 }
 
-// Whether a model can be chosen for new runs of the given agent.
-export type AgentModelSelectable = (model: string, provider: AgentProvider) => boolean;
-
-const builtInAgentModel: AgentModelSelectable = (model, provider) => provider === "claude"
-  ? model === DEFAULT_CLAUDE_MODEL || model.startsWith("claude-")
-  : modelSchema.safeParse(model).success;
-
 export class AgentRunner {
   private readonly activeRuns = new Map<string, AbortController>();
 
@@ -538,7 +531,6 @@ export class AgentRunner {
     private readonly runs: AgentRunStore,
     private readonly executor: AgentExecutor,
     private readonly courseDirections = new CourseDirectionsStore(),
-    private readonly isSelectableModel: AgentModelSelectable = builtInAgentModel,
   ) {}
 
   async start(input: StartAgentRun): Promise<AgentRun> {
@@ -559,7 +551,7 @@ export class AgentRunner {
     const provider = execution.provider;
     z.object({
       model: modelIdSchema
-        .refine((model) => this.isSelectableModel(model, provider), `This model is not currently available to ${providerLabel(provider)}.`)
+        .refine((model) => isAgentModel(model, provider), `This model is not currently available to ${providerLabel(provider)}.`)
         .optional(),
     }).parse({ model: parsed.model });
     const placement = agentPlacement(execution);
@@ -1216,12 +1208,7 @@ export function resolveAgentPreferences(
   const reasoningEffort = overrides.reasoningEffort
     ?? quickEffort
     ?? (feature === "problemExtraction" ? "xhigh" : configuredEffort);
-  // GPT-6.1 Sol starts at low effort; older saved none/minimal choices cannot run unchanged.
-  const effectiveReasoningEffort = claude
-    ? claudeEffort(reasoningEffort)
-    : model === "gpt-6.1-sol" && (reasoningEffort === "none" || reasoningEffort === "minimal")
-      ? "low"
-      : reasoningEffort === "none" ? "minimal" : reasoningEffort;
+  const effectiveReasoningEffort = claude ? claudeEffort(reasoningEffort) : codexEffort(reasoningEffort);
   return {
     model,
     reasoningEffort,

@@ -21,15 +21,10 @@ Canvas coursework, and runs structured agent workflows with Codex or Claude.
   batched Poppler rendering, and optional image crops for diagrams or figures.
 - Answer keys that accept only a completed problem-extraction result as their problem source.
 - Focused study guides with teacher-stated scope separated from agent-inferred topics.
-- GPT-6 Luna as the default Codex SDK model, with xhigh reasoning by default for exact problem
-  extraction, plus GPT-6.1 Sol and configurable reasoning controls. Saved GPT-5.6 Luna/Terra
-  preferences migrate to GPT-6 Luna, and GPT-6 Sol and GPT-5.6 Sol preferences migrate to
-  GPT-6.1 Sol; historical runs retain their original model IDs.
-  GPT-6.1 Sol uses low effort for saved none/minimal choices and requires the bundled Codex 0.159.1
-  or newer.
-- Claude, through the Claude Agent SDK, as an alternative agent for every workflow. The top bar's
-  agent menu picks Codex or Claude, and its **Effort** menu sets the effort level for the selected
-  agent.
+- GPT-6.2 Sol, GPT-6.1 Terra, and GPT-6 Luna through the Codex SDK, with GPT-6 Luna as the
+  default and Extra high reasoning for exact problem extraction.
+- Claude Opus 5.5, Sonnet 5.5, and Haiku 5.5 through the Claude Agent SDK for every workflow.
+  The top bar's agent menu picks Codex or Claude and sets the selected agent's effort.
 - A Test Question Predictor adapter that reports `unavailable` unless a real local command is
   configured.
 - Explicitly confirmed Canvas text, URL, and file submissions.
@@ -202,12 +197,13 @@ selected one (the other is reported as optional).
 
 ### Models
 
-Codex runs use the built-in models: GPT-6 Luna and GPT-6.1 Sol. Each machine that can run Codex
-(the laptop worker, and the dashboard process itself) reports its Codex app-server
-`model/list`: the laptop when it connects and every 30 minutes, the dashboard at startup. The list
-from the machine selected under **Run agents on** decides which reasoning levels each model offers;
-**Settings -> Agents -> Check models** asks that machine for a fresh list. A saved model that is no
-longer offered (such as a Luna Reserve choice from before it was removed) falls back to its default.
+The dashboard offers GPT-6.2 Sol, GPT-6.1 Terra, and GPT-6 Luna for Codex, and Claude Opus 5.5,
+Sonnet 5.5, and Haiku 5.5 for Claude. The dashboard and the laptop worker report their installed
+agents' model lists. **Settings -> Agents -> Check models** refreshes the selected machine's report.
+
+Saved Sol, Terra, Luna, Opus, Sonnet, and Haiku choices move to the corresponding supported
+version. Other old choices fall back to the default for that field. Codex uses Low for saved None
+or Minimal effort choices. Historical runs retain the model and effort they used.
 
 ### Choosing Codex or Claude, and the effort level
 
@@ -217,10 +213,8 @@ switch, which picks which agent runs new runs, and **Effort**, which sets that a
 progress keeps what it started with. **Settings -> Agents** makes the same agent choice.
 
 - **Codex** uses the models and reasoning set under **Settings -> Agents** (Codex).
-- **Claude** runs through the [Claude Agent SDK](https://code.claude.com/docs/en/agent-sdk) with
-  the model and default effort under **Settings -> Agents** (Claude) (Claude Opus 5
-  until you pick another). The model list is what that machine's Claude Code reports for its
-  signed-in account, such as Opus 5.5, Fable 5.1, and Sonnet 5.
+- **Claude** uses the model and effort set under **Settings -> Agents** (Claude), with Claude Opus
+  5.5 as the default. [Claude Agent SDK](https://code.claude.com/docs/en/agent-sdk)
 - **Effort -> Default** keeps the configured behavior: the Settings default for each agent, and
   Extra high for problem extraction. Any other level (Low, Medium, High, Extra high, Max) applies
   to every new run of the selected agent. A study guide's own Reasoning menu still wins for that

@@ -71,21 +71,21 @@ describe("agent run preferences", () => {
 
   it("maps directions to assignment-navigation settings and honors an override", () => {
     const settings = structuredClone(defaultSettings);
-    settings.featureModels.assignmentNavigation = "gpt-6.1-sol";
+    settings.featureModels.assignmentNavigation = "gpt-6.2-sol";
 
     const resolved = resolveAgentPreferences(settings, "directions", { reasoningEffort: "medium" });
 
-    expect(resolved.model).toBe("gpt-6.1-sol");
+    expect(resolved.model).toBe("gpt-6.2-sol");
     expect(resolved.reasoningEffort).toBe("medium");
     expect(resolved.prompt).toBe(settings.prompts.assignmentNavigation);
   });
 
   it("uses Claude's own model and effort settings for Claude runs", () => {
     const settings = structuredClone(defaultSettings);
-    settings.claude = { model: "claude-sonnet-5", reasoningEffort: "medium" };
+    settings.claude = { model: "claude-sonnet-5-5", reasoningEffort: "medium" };
 
     expect(resolveAgentPreferences(settings, "directions", { provider: "claude" })).toMatchObject({
-      model: "claude-sonnet-5",
+      model: "claude-sonnet-5-5",
       reasoningEffort: "medium",
       prompt: settings.prompts.assignmentNavigation,
     });
@@ -99,17 +99,17 @@ describe("agent run preferences", () => {
     expect(resolveAgentPreferences(defaultSettings, "studyGuide", { effort: "low", reasoningEffort: "high" }).reasoningEffort).toBe("high");
   });
 
-  it.each(["none", "minimal", "high"] as const)("uses supported GPT-6.1 Sol effort for a saved %s choice", (reasoningEffort) => {
+  it.each(["gpt-6.2-sol", "gpt-6.1-terra", "gpt-6-luna"] as const)("uses supported reasoning efforts for %s", (model) => {
     const settings = structuredClone(defaultSettings);
-    settings.featureModels.answerKey = "gpt-6.1-sol";
-    settings.reasoningEffort = reasoningEffort;
+    settings.featureModels.answerKey = model;
+    settings.reasoningEffort = "minimal";
 
     expect(resolveAgentPreferences(settings, "answerKey")).toMatchObject({
-      model: "gpt-6.1-sol",
-      reasoningEffort,
-      effectiveReasoningEffort: reasoningEffort === "high" ? "high" : "low",
+      model,
+      reasoningEffort: "minimal",
+      effectiveReasoningEffort: "low",
     });
-    expect(resolveAgentPreferences(settings, "problemExtraction", { model: "gpt-6.1-sol" }).effectiveReasoningEffort).toBe("xhigh");
+    expect(resolveAgentPreferences(settings, "problemExtraction", { model }).effectiveReasoningEffort).toBe("xhigh");
   });
 
   it("constrains directions to authoritative preloaded evidence and minimal tools", () => {
