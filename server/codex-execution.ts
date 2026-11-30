@@ -4,21 +4,18 @@ import { join } from "node:path";
 
 import { Codex, type ModelReasoningEffort, type Usage } from "@openai/codex-sdk";
 
-import {
-  type AgentTurnCallbacks,
-  type AgentTurnRequest,
-  type AgentTurnResult,
-  sanitizedEnvironment,
-} from "./agent-turn.js";
-import { listCodexMcpServers } from "./codex-models.js";
+import { sanitizedEnvironment, TOKEN_PROXY_KEY_ENV, tokenProxyConfig } from "./agent-environment.js";
+import type { AgentTurnCallbacks, AgentTurnRequest, AgentTurnResult } from "./agent-turn.js";
+import { codexProxyOverrides, listCodexMcpServers } from "./codex-models.js";
 
 // One Codex turn (see agent-turn.ts). Everything here reads the Codex installation of the machine
-// it runs on: its binary, ~/.codex auth, sessions, and config.toml.
+// it runs on: its binary, sessions, config.toml, and local login or configured proxy.
 
 export async function runCodexTurn(
   request: AgentTurnRequest,
   { signal, onEvent }: AgentTurnCallbacks,
 ): Promise<AgentTurnResult> {
+  const proxy = tokenProxyConfig();
   const env = {
     ...sanitizedEnvironment(),
     ...(request.mcp ? { SCHOOL_DASHBOARD_TOOL_TOKEN: request.mcp.token } : {}),
@@ -35,7 +32,7 @@ export async function runCodexTurn(
   ]);
   signal.throwIfAborted();
   const codex = new Codex({
-    env,
+    env: proxy ? { ...env, [TOKEN_PROXY_KEY_ENV]: proxy.apiKey } : env,
     config: {
       show_raw_agent_reasoning: false,
       features: {
@@ -49,11 +46,14 @@ export async function runCodexTurn(
         shell_tool: !request.mcp,
       },
     },
-    configOverrides: buildMcpConfigOverrides(
-      request.mcp?.url ?? null,
-      reportedMcpServers ?? configuredMcpServers,
-      reportedMcpServers === null,
-    ),
+    configOverrides: [
+      ...(proxy ? codexProxyOverrides(proxy) : []),
+      ...buildMcpConfigOverrides(
+        request.mcp?.url ?? null,
+        reportedMcpServers ?? configuredMcpServers,
+        reportedMcpServers === null,
+      ),
+    ],
   });
   const thread = codex.startThread({
     model: request.model,

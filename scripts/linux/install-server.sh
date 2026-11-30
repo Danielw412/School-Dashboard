@@ -106,26 +106,25 @@ if [[ "$(loginctl show-user "$USER" -p Linger --value 2>/dev/null || true)" != "
   log "         Enable it once with: sudo loginctl enable-linger $USER"
 fi
 
-# --- Codex on this server ------------------------------------------------------------------
-# The dashboard's "Run agents on" switch can send runs to Codex here instead of the laptop. That
-# uses this user's own ~/.codex sign-in (never the laptop's).
-codex_bin="$(find "$APP_DIR/node_modules/@openai" -path '*/vendor/*/codex' -type f 2>/dev/null | head -n 1)"
-if [[ -n "$codex_bin" ]] && "$codex_bin" login status >/dev/null 2>&1; then
-  log "Codex is signed in on this server, so agents can also run here (use the Server/Laptop switch in the dashboard's top bar)"
+# --- Agents on this server -----------------------------------------------------------------
+if [[ -n "$(env_value SCHOOL_DASHBOARD_TOKEN_PROXY_URL)" || -n "$(env_value SCHOOL_DASHBOARD_TOKEN_PROXY_API_KEY)" ]]; then
+  log "Codex and Claude use Token Proxy Router settings on this server. Check Diagnostics for their connection status."
 else
-  log "note: Codex is not signed in on this server; the Server agent option stays unavailable until you run"
-  log "      ${codex_bin:-node_modules/@openai/codex-linux-x64/vendor/*/bin/codex} login --device-auth"
-fi
+  codex_bin="$(find "$APP_DIR/node_modules/@openai" -path '*/vendor/*/codex' -type f 2>/dev/null | head -n 1)"
+  if [[ -n "$codex_bin" ]] && "$codex_bin" login status >/dev/null 2>&1; then
+    log "Codex is signed in on this server, so agents can also run here (use the Server/Laptop switch in the dashboard's top bar)"
+  else
+    log "note: Codex is not signed in on this server; the Server agent option stays unavailable until you run"
+    log "      ${codex_bin:-node_modules/@openai/codex-linux-x64/vendor/*/bin/codex} login --device-auth"
+  fi
 
-# --- Claude on this server -----------------------------------------------------------------
-# The dashboard's agent switch can pick Claude instead of Codex. On the server that uses this
-# user's own Claude Code sign-in (~/.claude), never the laptop's.
-claude_bin="$(find "$APP_DIR/node_modules/@anthropic-ai" -path '*/claude-agent-sdk-linux-*/claude' -type f 2>/dev/null | head -n 1)"
-if [[ -n "$claude_bin" ]] && "$claude_bin" auth status >/dev/null 2>&1; then
-  log "Claude Code is signed in on this server, so Claude agents can run here too"
-else
-  log "note: Claude Code is not signed in on this server; Claude on the Server option stays unavailable until you run"
-  log "      ${claude_bin:-node_modules/@anthropic-ai/claude-agent-sdk-linux-x64/claude} auth login"
+  claude_bin="$(find "$APP_DIR/node_modules/@anthropic-ai" -path '*/claude-agent-sdk-linux-*/claude' -type f 2>/dev/null | head -n 1)"
+  if [[ -n "$claude_bin" ]] && "$claude_bin" auth status >/dev/null 2>&1; then
+    log "Claude Code is signed in on this server, so Claude agents can run here too"
+  else
+    log "note: Claude Code is not signed in on this server; Claude on the Server option stays unavailable until you run"
+    log "      ${claude_bin:-node_modules/@anthropic-ai/claude-agent-sdk-linux-x64/claude} auth login"
+  fi
 fi
 
 for _ in $(seq 1 60); do

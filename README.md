@@ -190,7 +190,7 @@ The choice is saved on the server and applies to runs started afterwards; a run 
 finishes where it started, and **Runs** records where each run executed. Server runs are
 limited to `SCHOOL_DASHBOARD_AGENT_CONCURRENCY` at a time (default 3); later ones wait for a slot.
 
-The server option needs Codex signed in for the dashboard's user on the server, once:
+To connect directly, sign in to Codex once as the dashboard's user on the server.
 
 ```bash
 ~/projects/School-Dashboard/node_modules/@openai/codex-linux-x64/vendor/x86_64-unknown-linux-musl/bin/codex login --device-auth
@@ -232,8 +232,8 @@ the machine's Claude Code settings, CLAUDE.md, hooks, skills, or plugins, and an
 without the dashboard's secrets. Its progress, usage, and results show up in **Agent runs** like
 Codex runs.
 
-Claude needs a Claude Code sign-in on each machine that runs it, for the account the dashboard or
-worker runs as. The Agent SDK bundles Claude Code, so no separate install is needed:
+For a direct connection, sign in to Claude Code as the user running the dashboard or worker. The
+Agent SDK bundles Claude Code.
 
 ```bash
 # on the server (install-server.sh reports the sign-in state after each deploy)
@@ -249,6 +249,24 @@ Until then, Claude shows as unavailable for that machine and the dashboard offer
 A laptop worker from before Claude support keeps running Codex jobs. It gets Claude after
 updating: `git pull`, `npm install`, then rerun `scripts\install-windows-worker.ps1` to restart the
 worker.
+
+### Token Proxy Router
+
+To send Codex and Claude model requests through Token Proxy Router, set the hub URL and its client
+API key in the dashboard server's local `.env`. [Token Proxy Router setup](https://github.com/Danielw412/token-proxy-router/blob/main/docs/setup.md)
+
+```dotenv
+SCHOOL_DASHBOARD_TOKEN_PROXY_URL=http://127.0.0.1:8317
+SCHOOL_DASHBOARD_TOKEN_PROXY_API_KEY=<router client API key>
+```
+
+Use the hub URL without `/v1`. Restart `school-dashboard.service` to apply the settings. Both agents
+use the router's client key for authentication. **Diagnostics** checks their connection to the hub.
+Leave both values empty to use the machine's own sign-ins.
+
+For laptop runs, set both variables in the laptop worker's own `.env` with the hub's HTTPS tailnet
+URL and restart the worker. Each machine reads its own credentials. Assignment tool requests go to
+the dashboard.
 
 ## Single-machine mode
 

@@ -5,7 +5,9 @@ import { join } from "node:path";
 import type { ThreadEvent } from "@openai/codex-sdk";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { TOKEN_PROXY_KEY_ENV } from "./agent-environment.js";
 import { runCodexTurn } from "./codex-execution.js";
+import { codexSignInStatus } from "./codex-models.js";
 
 const sdk = vi.hoisted(() => ({
   options: [] as Array<Record<string, unknown>>,
@@ -41,7 +43,10 @@ const codexModels = vi.hoisted(() => ({
   }),
 }));
 
-vi.mock("./codex-models.js", () => codexModels);
+vi.mock("./codex-models.js", async (importOriginal) => ({
+  ...await importOriginal<typeof import("./codex-models.js")>(),
+  ...codexModels,
+}));
 
 let codexHome: string;
 const savedEnvironment = { ...process.env };
@@ -57,10 +62,13 @@ beforeEach(async () => {
   process.env.CODEX_HOME = codexHome;
   process.env.CANVAS_API_TOKEN = "canvas-secret";
   process.env.SCHOOL_DASHBOARD_WORKER_TOKEN = "worker-secret";
+  delete process.env.SCHOOL_DASHBOARD_TOKEN_PROXY_URL;
+  delete process.env[TOKEN_PROXY_KEY_ENV];
 });
 
 afterEach(async () => {
   process.env = { ...savedEnvironment };
+  vi.unstubAllGlobals();
   await rm(codexHome, { recursive: true, force: true });
 });
 
@@ -75,6 +83,34 @@ const turn = {
 };
 
 describe("runCodexTurn", () => {
+  it("routes Responses through Token Proxy Router and gives only the Codex turn its key", async () => {
+    process.env.SCHOOL_DASHBOARD_TOKEN_PROXY_URL = "http://127.0.0.1:8317/";
+    process.env[TOKEN_PROXY_KEY_ENV] = "proxy-client-key";
+
+    await runCodexTurn(turn, { signal: new AbortController().signal, onEvent: () => undefined });
+
+    const options = sdk.options[0] as { env: Record<string, string>; configOverrides: string[] };
+    expect(options.configOverrides).toEqual(expect.arrayContaining([
+      'model_provider="school_dashboard_tpr"',
+      'model_providers.school_dashboard_tpr.base_url="http://127.0.0.1:8317/v1"',
+      `model_providers.school_dashboard_tpr.env_key="${TOKEN_PROXY_KEY_ENV}"`,
+      'model_providers.school_dashboard_tpr.wire_api="responses"',
+      "shell_environment_policy.ignore_default_excludes=false",
+    ]));
+    expect(options.configOverrides.join(" ")).not.toContain("proxy-client-key");
+    expect(options.env[TOKEN_PROXY_KEY_ENV]).toBe("proxy-client-key");
+    expect(options.env).not.toHaveProperty("CANVAS_API_TOKEN");
+    expect(codexModels.listCodexMcpServers.mock.calls[0]![0].env).not.toHaveProperty(TOKEN_PROXY_KEY_ENV);
+  });
+
+  it("rejects incomplete proxy configuration before starting Codex", async () => {
+    process.env.SCHOOL_DASHBOARD_TOKEN_PROXY_URL = "http://127.0.0.1:8317";
+
+    await expect(runCodexTurn(turn, { signal: new AbortController().signal, onEvent: () => undefined }))
+      .rejects.toThrow("Set both SCHOOL_DASHBOARD_TOKEN_PROXY_URL");
+    expect(sdk.options).toHaveLength(0);
+  });
+
   it("runs read-only Codex with only the scoped dashboard MCP server and no dashboard secrets", async () => {
     sdk.script.events = [
       { type: "thread.started", thread_id: "thread-1" },
@@ -156,5 +192,23 @@ describe("runCodexTurn", () => {
     await expect(runCodexTurn({ ...turn, mcp: null }, { signal: new AbortController().signal, onEvent: () => undefined }))
       .rejects.toThrow("You've hit your usage limit. Try again at 9:05 PM.");
     expect((sdk.options[0] as { config: { features: Record<string, boolean> } }).config.features.shell_tool).toBe(true);
+  });
+});
+
+describe("codexSignInStatus with Token Proxy Router", () => {
+  it("checks the router key instead of the machine's login", async () => {
+    process.env.SCHOOL_DASHBOARD_TOKEN_PROXY_URL = "http://127.0.0.1:8317";
+    process.env[TOKEN_PROXY_KEY_ENV] = "proxy-client-key";
+    const fetchModels = vi.fn()
+      .mockResolvedValueOnce(new Response(null, { status: 200 }))
+      .mockResolvedValueOnce(new Response(null, { status: 401 }));
+    vi.stubGlobal("fetch", fetchModels);
+
+    const options = { binary: "codex-does-not-need-to-run" };
+    await expect(codexSignInStatus(options)).resolves.toMatchObject({ ready: true });
+    await expect(codexSignInStatus(options)).resolves.toMatchObject({ ready: false, detail: expect.stringContaining("rejected") });
+    expect(fetchModels).toHaveBeenCalledWith("http://127.0.0.1:8317/v1/models", expect.objectContaining({
+      headers: { Authorization: "Bearer proxy-client-key" },
+    }));
   });
 });

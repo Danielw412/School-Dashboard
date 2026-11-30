@@ -12,16 +12,12 @@ import type {
 import type { ThreadEvent, Usage } from "@openai/codex-sdk";
 
 import { effortLevels, type EffortLevel } from "../src/models.js";
-import {
-  type AgentTurnCallbacks,
-  type AgentTurnRequest,
-  type AgentTurnResult,
-  sanitizedEnvironment,
-} from "./agent-turn.js";
+import { checkTokenProxy, sanitizedEnvironment, tokenProxyConfig, type TokenProxyConfig } from "./agent-environment.js";
+import type { AgentTurnCallbacks, AgentTurnRequest, AgentTurnResult } from "./agent-turn.js";
 import type { ClaudeModelInfo } from "./worker-protocol.js";
 
-// One Claude turn through the Claude Agent SDK, with the Claude Code sign-in of the machine it
-// runs on (~/.claude). It gets the same limits as a Codex turn: read-only built-in tools that
+// One Claude turn through the Claude Agent SDK, with this machine's sign-in or configured proxy.
+// It gets the same limits as a Codex turn: read-only built-in tools that
 // cannot leave the assignment workspace, the assignment-scoped school_dashboard MCP server and
 // nothing else, and none of this machine's Claude Code settings, CLAUDE.md, hooks, skills, or
 // plugins. The SDK is loaded on first use, so a machine without it installed still runs Codex.
@@ -48,6 +44,7 @@ export async function runClaudeTurn(
   { signal, onEvent }: AgentTurnCallbacks,
 ): Promise<AgentTurnResult> {
   signal.throwIfAborted();
+  const options = claudeTurnOptions(request);
   const controller = new AbortController();
   const abort = () => controller.abort(signal.reason);
   signal.addEventListener("abort", abort, { once: true });
@@ -58,7 +55,7 @@ export async function runClaudeTurn(
   const session = query({
     prompt: request.instructions,
     options: {
-      ...claudeTurnOptions(request),
+      ...options,
       abortController: controller,
       stderr: (data) => {
         stderr = `${stderr}${data}`.slice(-2000);
@@ -112,7 +109,7 @@ export function claudeTurnOptions(request: AgentTurnRequest): Options {
     settingSources: [],
     skills: [],
     persistSession: false,
-    env: claudeEnvironment(),
+    env: claudeEnvironment(tokenProxyConfig()),
   };
 }
 
@@ -132,12 +129,22 @@ export function claudeEffort(reasoningEffort: string): EffortLevel {
   return (effortLevels as readonly string[]).includes(reasoningEffort) ? reasoningEffort as EffortLevel : "high";
 }
 
-// Claude Code's own credentials stay available (an API key or OAuth token in the environment, or
-// the ~/.claude sign-in through HOME); the dashboard's secrets do not.
-function claudeEnvironment(): Record<string, string> {
+function claudeEnvironment(proxy: TokenProxyConfig | null): Record<string, string> {
+  const env = { ...sanitizedEnvironment(), CLAUDE_AGENT_SDK_CLIENT_APP: "school-dashboard" };
+  if (proxy) {
+    return {
+      ...env,
+      ANTHROPIC_BASE_URL: proxy.url,
+      ANTHROPIC_AUTH_TOKEN: proxy.apiKey,
+      CLAUDE_CODE_USE_BEDROCK: "0",
+      CLAUDE_CODE_USE_VERTEX: "0",
+      CLAUDE_CODE_USE_FOUNDRY: "0",
+      CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1",
+    };
+  }
   const own = ["ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN"]
     .flatMap((key) => process.env[key] ? [[key, process.env[key]!] as const] : []);
-  return { ...sanitizedEnvironment(), ...Object.fromEntries(own), CLAUDE_AGENT_SDK_CLIENT_APP: "school-dashboard" };
+  return { ...env, ...Object.fromEntries(own) };
 }
 
 // Reports Claude's messages as the Codex thread events the rest of the dashboard records. Tool
@@ -287,6 +294,19 @@ export async function probeClaude(options: { timeoutMs?: number } = {}): Promise
     const message = "The Claude Agent SDK is not installed here. Run npm install in the School Dashboard folder.";
     return { version, ready: false, detail: message, models: null, error: message };
   }
+  let proxy: TokenProxyConfig | null;
+  let proxyDetail: string | null = null;
+  try {
+    proxy = tokenProxyConfig();
+    if (proxy) {
+      const status = await checkTokenProxy(proxy, options.timeoutMs);
+      if (!status.ready) return { version, ready: false, detail: status.detail, models: null, error: status.detail };
+      proxyDetail = status.detail;
+    }
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "Could not configure Token Proxy Router.";
+    return { version, ready: false, detail: message, models: null, error: message };
+  }
   const controller = new AbortController();
   const timeoutMs = options.timeoutMs ?? 30_000;
   const timer = setTimeout(() => controller.abort(new Error(`Claude Code did not answer within ${timeoutMs} ms.`)), timeoutMs);
@@ -302,7 +322,7 @@ export async function probeClaude(options: { timeoutMs?: number } = {}): Promise
       settingSources: [],
       strictMcpConfig: true,
       persistSession: false,
-      env: claudeEnvironment(),
+      env: claudeEnvironment(proxy),
     },
   });
   try {
@@ -313,11 +333,11 @@ export async function probeClaude(options: { timeoutMs?: number } = {}): Promise
       Promise.all([session.supportedModels(), session.accountInfo()]),
       aborted,
     ]);
-    const ready = claudeSignedIn(account);
+    const ready = proxy !== null || claudeSignedIn(account);
     return {
       version,
       ready,
-      detail: ready ? `Signed in${account.subscriptionType ? ` (${account.subscriptionType})` : ""}` : "Not signed in",
+      detail: proxyDetail ?? (ready ? `Signed in${account.subscriptionType ? ` (${account.subscriptionType})` : ""}` : "Not signed in"),
       models: normalizeClaudeModels(models),
       error: null,
     };

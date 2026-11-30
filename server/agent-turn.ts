@@ -8,8 +8,7 @@ import { runCodexTurn } from "./codex-execution.js";
 // Codex (@openai/codex-sdk) or Claude (@anthropic-ai/claude-agent-sdk). Both get the same prompt,
 // output schema, workspace, and assignment-scoped MCP capability, and both report progress as
 // Codex-style thread events, so run history, progress, and the laptop relay treat them alike.
-// Everything here uses the agent installation and sign-in of the machine it runs on; it never
-// needs Canvas credentials.
+// Each turn uses the executing machine's agent installation and model credentials.
 
 export type AgentTurnRequest = {
   // Absent on jobs from before Claude support; those are Codex turns.
@@ -38,13 +37,4 @@ export type AgentTurnCallbacks = {
 
 export function runAgentTurn(request: AgentTurnRequest, callbacks: AgentTurnCallbacks): Promise<AgentTurnResult> {
   return request.provider === "claude" ? runClaudeTurn(request, callbacks) : runCodexTurn(request, callbacks);
-}
-
-// The agent never sees the dashboard's own secrets (Canvas, Google, worker token).
-export function sanitizedEnvironment(): Record<string, string> {
-  return Object.fromEntries(
-    Object.entries(process.env)
-      .filter((entry): entry is [string, string] => entry[1] !== undefined)
-      .filter(([key]) => !/(CANVAS|GOOGLE|GEMINI|TOKEN|SECRET|PASSWORD|COOKIE|API_KEY)/i.test(key)),
-  );
 }

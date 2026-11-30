@@ -84,6 +84,8 @@ describe("Claude turn options", () => {
   });
 
   it("keeps the dashboard's secrets out of Claude's environment but keeps Claude's own sign-in", () => {
+    vi.stubEnv("SCHOOL_DASHBOARD_TOKEN_PROXY_URL", undefined);
+    vi.stubEnv("SCHOOL_DASHBOARD_TOKEN_PROXY_API_KEY", undefined);
     vi.stubEnv("CANVAS_API_TOKEN", "canvas-secret");
     vi.stubEnv("SCHOOL_DASHBOARD_WORKER_TOKEN", "worker-secret");
     vi.stubEnv("CLAUDE_CODE_OAUTH_TOKEN", "claude-oauth");
@@ -92,6 +94,27 @@ describe("Claude turn options", () => {
     expect(env).not.toHaveProperty("SCHOOL_DASHBOARD_WORKER_TOKEN");
     expect(env.CLAUDE_CODE_OAUTH_TOKEN).toBe("claude-oauth");
     expect(env.CLAUDE_AGENT_SDK_CLIENT_APP).toBe("school-dashboard");
+  });
+
+  it("uses the router's Anthropic endpoint and bearer key when configured", () => {
+    vi.stubEnv("SCHOOL_DASHBOARD_TOKEN_PROXY_URL", "https://router.example.test/");
+    vi.stubEnv("SCHOOL_DASHBOARD_TOKEN_PROXY_API_KEY", "proxy-client-key");
+    vi.stubEnv("ANTHROPIC_BASE_URL", "https://direct.example.test");
+    vi.stubEnv("ANTHROPIC_API_KEY", "direct-api-key");
+    vi.stubEnv("CLAUDE_CODE_OAUTH_TOKEN", "direct-oauth-token");
+    vi.stubEnv("CLAUDE_CODE_USE_BEDROCK", "1");
+    vi.stubEnv("CANVAS_API_TOKEN", "canvas-secret");
+
+    const env = claudeTurnOptions(turn).env ?? {};
+    expect(env).toMatchObject({
+      ANTHROPIC_BASE_URL: "https://router.example.test",
+      ANTHROPIC_AUTH_TOKEN: "proxy-client-key",
+      CLAUDE_CODE_USE_BEDROCK: "0",
+    });
+    expect(env).not.toHaveProperty("ANTHROPIC_API_KEY");
+    expect(env).not.toHaveProperty("CLAUDE_CODE_OAUTH_TOKEN");
+    expect(env).not.toHaveProperty("SCHOOL_DASHBOARD_TOKEN_PROXY_API_KEY");
+    expect(env).not.toHaveProperty("CANVAS_API_TOKEN");
   });
 
   it("maps the dashboard's reasoning levels to Claude effort levels", () => {

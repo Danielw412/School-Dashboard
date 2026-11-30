@@ -3,6 +3,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 
+import { checkTokenProxy, sanitizedEnvironment, TOKEN_PROXY_KEY_ENV, tokenProxyConfig, type TokenProxyConfig } from "./agent-environment.js";
 import type { CodexModelInfo } from "./worker-protocol.js";
 
 const require = createRequire(import.meta.url);
@@ -43,12 +44,14 @@ export function codexCliVersion(): string | null {
 // turn. `ready: null` means the check itself could not run, which is not treated as signed out.
 export type CodexSignIn = { ready: boolean | null; detail: string };
 
-export function codexSignInStatus(options: { binary?: string; timeoutMs?: number } = {}): Promise<CodexSignIn> {
+export async function codexSignInStatus(options: { binary?: string; timeoutMs?: number } = {}): Promise<CodexSignIn> {
   let binary: string;
   try {
     binary = options.binary ?? resolveCodexBinary();
+    const proxy = tokenProxyConfig();
+    if (proxy) return checkTokenProxy(proxy, options.timeoutMs);
   } catch (error) {
-    return Promise.resolve({ ready: false, detail: error instanceof Error ? error.message : "Codex is not installed." });
+    return { ready: false, detail: error instanceof Error ? error.message : "Codex is not installed." };
   }
   return new Promise((resolve) => {
     execFile(binary, ["login", "status"], { timeout: options.timeoutMs ?? 15_000, windowsHide: true }, (error, stdout, stderr) => {
@@ -63,6 +66,19 @@ export function codexSignInStatus(options: { binary?: string; timeoutMs?: number
       }
     });
   });
+}
+
+// Use TPR's Responses provider in both exec and app-server. The CLI arguments carry the name
+// of the key variable. Codex's default shell environment exclusions keep *KEY* out of tool commands.
+export function codexProxyOverrides(proxy: TokenProxyConfig): string[] {
+  return [
+    'model_provider="school_dashboard_tpr"',
+    'model_providers.school_dashboard_tpr.name="Token Proxy Router"',
+    `model_providers.school_dashboard_tpr.base_url=${JSON.stringify(`${proxy.url}/v1`)}`,
+    `model_providers.school_dashboard_tpr.env_key=${JSON.stringify(TOKEN_PROXY_KEY_ENV)}`,
+    'model_providers.school_dashboard_tpr.wire_api="responses"',
+    "shell_environment_policy.ignore_default_excludes=false",
+  ];
 }
 
 // Every MCP server Codex's merged configuration defines on this machine, from any config layer, as
@@ -141,7 +157,13 @@ export function normalizeRpcModels(data: unknown): CodexModelInfo[] {
 // hidden ones, over its JSON-RPC stdio protocol. Only the model catalog is requested.
 export async function listCodexModels(options: { binary?: string; timeoutMs?: number } = {}): Promise<CodexModelInfo[]> {
   const binary = options.binary ?? resolveCodexBinary();
-  const child = spawn(binary, ["app-server"], { stdio: ["pipe", "pipe", "pipe"], windowsHide: true });
+  const proxy = tokenProxyConfig();
+  const overrides = proxy ? codexProxyOverrides(proxy).flatMap((override) => ["-c", override]) : [];
+  const child = spawn(binary, [...overrides, "app-server"], {
+    env: proxy ? { ...sanitizedEnvironment(), [TOKEN_PROXY_KEY_ENV]: proxy.apiKey } : undefined,
+    stdio: ["pipe", "pipe", "pipe"],
+    windowsHide: true,
+  });
   let stderr = "";
   child.stdout.setEncoding("utf8");
   child.stderr.setEncoding("utf8");
